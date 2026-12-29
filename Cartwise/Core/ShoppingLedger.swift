@@ -23,16 +23,19 @@ struct ShoppingTrip: Codable, Equatable, Identifiable {
     var checkoutTotalCents: Int?
     var items: [ShoppingItem]
 
-    var displayName: String { store ?? "Grocery trip" }
+    var hasBudget: Bool { budgetCents > 0 }
+    var isReceiptOnly: Bool { finishedAt != nil && !hasBudget && items.isEmpty && checkoutTotalCents != nil }
+    var displayName: String { store ?? (isReceiptOnly ? "Grocery expense" : "Grocery trip") }
     var date: Date { finishedAt ?? startedAt }
     var planned: [ShoppingItem] { items.filter { !$0.isInCart } }
     var purchased: [ShoppingItem] { items.filter(\.isInCart) }
     var subtotal: Int { purchased.reduce(0) { $0 + ($1.lineTotal ?? 0) } }
     var remaining: Int { budgetCents - subtotal }
     var missingPriceCount: Int { purchased.count { $0.unitPriceCents == nil } }
-    var progress: Double { min(1, Double(subtotal) / Double(budgetCents)) }
+    var progress: Double { hasBudget ? min(1, Double(subtotal) / Double(budgetCents)) : 0 }
 
     var budgetStatus: BudgetStatus {
+        guard hasBudget else { return .unbudgeted }
         if remaining < 0 { return .over }
         if remaining == 0 { return .atLimit }
         return subtotal * 10 >= budgetCents * 9 ? .nearLimit : .onTrack
@@ -40,7 +43,7 @@ struct ShoppingTrip: Codable, Equatable, Identifiable {
 }
 
 enum BudgetStatus: Equatable {
-    case onTrack, nearLimit, atLimit, over
+    case unbudgeted, onTrack, nearLimit, atLimit, over
 }
 
 struct ItemDraft {
@@ -170,17 +173,17 @@ struct ShoppingLedger: Codable, Equatable {
     func savedList(for store: String) -> SavedStoreList? { storeLists[SavedStoreList.key(for: store)] }
 
     mutating func start(
-        budget: Int, store: String, useSavedList: Bool = true,
+        budget: Int?, store: String, useSavedList: Bool = true,
         pausingActiveTrip: Bool = false, now: Date = .now
     ) throws {
         guard activeTrip == nil || pausingActiveTrip else { throw LedgerError.tripAlreadyActive }
-        guard (1...Money.maximumCents).contains(budget) else { throw LedgerError.invalidAmount }
+        if let budget, !(1...Money.maximumCents).contains(budget) { throw LedgerError.invalidAmount }
         if let current = activeTrip {
             pausedTrips.insert(current, at: 0)
         }
         let items = useSavedList ? savedList(for: store)?.items.map { $0.makeItem() } ?? [] : []
         activeTrip = ShoppingTrip(
-            id: UUID(), startedAt: now, store: store.cleaned(maxLength: 40), budgetCents: budget,
+            id: UUID(), startedAt: now, store: store.cleaned(maxLength: 40), budgetCents: budget ?? 0,
             finishedAt: nil, checkoutTotalCents: nil, items: items
         )
         lastBudgetCents = budget
@@ -259,6 +262,9 @@ struct ShoppingLedger: Codable, Equatable {
         if let checkoutTotal, !(0...Money.maximumCents).contains(checkoutTotal) {
             throw LedgerError.invalidAmount
         }
+        if !trip.hasBudget && trip.items.isEmpty && (checkoutTotal ?? 0) <= 0 {
+            throw LedgerError.invalidAmount
+        }
         trip.finishedAt = max(now, trip.startedAt)
         trip.checkoutTotalCents = checkoutTotal
         history.append(trip)
@@ -268,11 +274,21 @@ struct ShoppingLedger: Codable, Equatable {
         activeTrip = nil
     }
 
+    mutating func logExpense(amount: Int, store: String, date: Date) throws {
+        guard (1...Money.maximumCents).contains(amount) else { throw LedgerError.invalidAmount }
+        history.append(ShoppingTrip(
+            id: UUID(), startedAt: date, store: store.cleaned(maxLength: 40), budgetCents: 0,
+            finishedAt: date, checkoutTotalCents: amount, items: []
+        ))
+    }
+
     mutating func updateHistory(tripID: UUID, store: String, date: Date, budget: Int, checkoutTotal: Int?) throws {
-        guard (1...Money.maximumCents).contains(budget),
+        guard (0...Money.maximumCents).contains(budget),
               checkoutTotal.map({ (0...Money.maximumCents).contains($0) }) ?? true
         else { throw LedgerError.invalidAmount }
         try editTrip(tripID, location: .history) { trip in
+            if trip.isReceiptOnly && (checkoutTotal ?? 0) <= 0 { throw LedgerError.invalidAmount }
+            if trip.items.isEmpty && budget == 0 && checkoutTotal == nil { throw LedgerError.invalidAmount }
             trip.store = store.cleaned(maxLength: 40)
             trip.finishedAt = date
             trip.budgetCents = budget
@@ -303,7 +319,7 @@ struct ShoppingLedger: Codable, Equatable {
                       && list.items.allSatisfy { !$0.name.isEmpty && (1...99).contains($0.quantity) }
               }),
               trips.allSatisfy({ trip in
-                  (1...Money.maximumCents).contains(trip.budgetCents)
+                  (0...Money.maximumCents).contains(trip.budgetCents)
                       && (trip.checkoutTotalCents.map { (0...Money.maximumCents).contains($0) } ?? true)
                       && Set(trip.items.map(\.id)).count == trip.items.count
                       && trip.items.allSatisfy { item in

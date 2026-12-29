@@ -3,6 +3,59 @@ import Testing
 @testable import CartwiseCore
 
 @Suite struct TripManagementTests {
+    @Test func receiptPreservesCartsAndCountsOnceInThePaidMonth() throws {
+        var ledger = ShoppingLedger()
+        try ledger.start(budget: 5_000, store: "Market")
+        try ledger.start(budget: nil, store: "Costco", pausingActiveTrip: true)
+        let active = try #require(ledger.activeTrip)
+        let paused = ledger.pausedTrips
+        #expect(active.budgetStatus == .unbudgeted)
+        #expect(active.progress == 0)
+        #expect(ledger.lastBudgetCents == nil)
+
+        let calendar = Calendar(identifier: .gregorian)
+        let may = try #require(calendar.date(from: DateComponents(year: 2025, month: 5, day: 15)))
+        let june = try #require(calendar.date(from: DateComponents(year: 2025, month: 6, day: 1)))
+        try ledger.logExpense(amount: 4_275, store: " Costco ", date: may)
+        ledger = try JSONDecoder().decode(ShoppingLedger.self, from: JSONEncoder().encode(ledger))
+        try ledger.validate()
+        #expect(ledger.activeTrip == active)
+        #expect(ledger.pausedTrips == paused)
+        #expect(ledger.history.count == 1)
+        let receipt = try #require(ledger.history.first)
+        #expect(receipt.isReceiptOnly)
+        #expect(receipt.store == "Costco")
+        #expect(ledger.savedList(for: "Costco") == nil)
+        #expect(MonthlyHistory(trips: ledger.history, month: may, calendar: calendar).paidCents == 4_275)
+        try ledger.updateHistory(tripID: receipt.id, store: "", date: june, budget: 0, checkoutTotal: 4_050)
+        #expect(MonthlyHistory(trips: ledger.history, month: may, calendar: calendar).totalCents == 0)
+        #expect(MonthlyHistory(trips: ledger.history, month: june, calendar: calendar).totalCents == 4_050)
+        try ledger.deleteHistory(receipt.id)
+        #expect(ledger.history.isEmpty)
+        #expect(ledger.activeTrip == active)
+    }
+
+    @Test func unbudgetedCheckoutAndReceiptValidation() throws {
+        var ledger = ShoppingLedger()
+        for amount in [-1, 0, Money.maximumCents + 1] {
+            #expect(throws: LedgerError.invalidAmount) {
+                try ledger.logExpense(amount: amount, store: "", date: .now)
+            }
+        }
+        try ledger.start(budget: nil, store: "")
+        let id = try #require(ledger.activeTrip?.id)
+        #expect(throws: LedgerError.invalidAmount) {
+            try ledger.finish(tripID: id, checkoutTotal: nil)
+        }
+        try ledger.finish(tripID: id, checkoutTotal: 1_875)
+        #expect(ledger.history.count == 1)
+        #expect(ledger.history.first?.checkoutTotalCents == 1_875)
+        #expect(throws: LedgerError.invalidAmount) {
+            try ledger.updateHistory(tripID: id, store: "", date: .now, budget: 0, checkoutTotal: nil)
+        }
+        #expect(ledger.history.first?.checkoutTotalCents == 1_875)
+    }
+
     @Test func savedListIsSpecificToStoreAndKeepsOnlyReusableDetails() throws {
         var ledger = ShoppingLedger()
         try ledger.start(budget: 5_000, store: "Fry’s")

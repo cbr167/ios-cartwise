@@ -5,6 +5,7 @@ struct BudgetCard: View {
 
     private var statusText: String {
         switch trip.budgetStatus {
+        case .unbudgeted: "No budget set"
         case .onTrack: "\(Money.display(trip.remaining)) left"
         case .nearLimit: "\(Money.display(trip.remaining)) left · Near budget"
         case .atLimit: "Budget reached · $0.00 left"
@@ -14,7 +15,7 @@ struct BudgetCard: View {
 
     private var statusColor: Color {
         switch trip.budgetStatus {
-        case .onTrack: .accentColor
+        case .unbudgeted, .onTrack: .accentColor
         case .nearLimit, .atLimit: .orange
         case .over: .red
         }
@@ -28,15 +29,17 @@ struct BudgetCard: View {
             Text(Money.display(trip.subtotal))
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .monospacedDigit()
-            Text(statusText)
-                .font(.headline)
-                .foregroundStyle(statusColor)
-            ProgressView(value: trip.progress)
-                .tint(statusColor)
-                .accessibilityLabel("Cart subtotal compared with budget")
-                .accessibilityValue(statusText)
-            LabeledContent("Trip budget", value: Money.display(trip.budgetCents))
-                .font(.subheadline)
+            if trip.hasBudget {
+                Text(statusText)
+                    .font(.headline)
+                    .foregroundStyle(statusColor)
+                ProgressView(value: trip.progress)
+                    .tint(statusColor)
+                    .accessibilityLabel("Cart subtotal compared with budget")
+                    .accessibilityValue(statusText)
+                LabeledContent("Trip budget", value: Money.display(trip.budgetCents))
+                    .font(.subheadline)
+            }
             if trip.missingPriceCount > 0 {
                 Label(
                     trip.missingPriceCount == 1

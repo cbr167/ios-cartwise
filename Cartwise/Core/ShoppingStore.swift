@@ -54,7 +54,7 @@ final class ShoppingStore {
     }
 
     @discardableResult
-    func start(budget: Int, store: String, useSavedList: Bool = true, pausingActiveTrip: Bool = false) -> Bool {
+    func start(budget: Int?, store: String, useSavedList: Bool = true, pausingActiveTrip: Bool = false) -> Bool {
         let saved = commit {
             try $0.start(budget: budget, store: store, useSavedList: useSavedList, pausingActiveTrip: pausingActiveTrip)
         }
@@ -106,6 +106,10 @@ final class ShoppingStore {
         let saved = commit { try $0.finish(tripID: tripID, checkoutTotal: checkoutTotal, rememberList: rememberList) }
         if saved { removal = nil }
         return saved
+    }
+
+    func logExpense(amount: Int, store: String, date: Date) -> Bool {
+        commit { try $0.logExpense(amount: amount, store: store, date: date) }
     }
 
     func updateHistory(_ tripID: UUID, store: String, date: Date, budget: Int, checkoutTotal: Int?) -> Bool {

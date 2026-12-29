@@ -4,16 +4,35 @@ import SwiftUI
 struct CartwiseApp: App {
     @State private var store = ShoppingStore()
 
+    private enum Tab { case shop, history }
+    @State private var tab = Tab.shop
+    @State private var selectedMonth: Date?
+    @State private var showingExpense = false
+    @State private var historyPath: [UUID] = []
+
     var body: some Scene {
         WindowGroup {
             Group {
                 if store.isReady {
-                    TabView {
-                        NavigationStack { ShopView() }
+                    TabView(selection: $tab) {
+                        NavigationStack { ShopView(onLogExpense: openExpense) }
                             .tabItem { Label("Shop", systemImage: "cart") }
+                            .tag(Tab.shop)
 
-                        NavigationStack { HistoryView() }
-                            .tabItem { Label("History", systemImage: "clock") }
+                        NavigationStack(path: $historyPath) {
+                            HistoryView(selectedMonth: $selectedMonth, onLogExpense: openExpense)
+                        }
+                        .tabItem { Label("History", systemImage: "clock") }
+                        .tag(Tab.history)
+                    }
+                    .sheet(isPresented: $showingExpense, onDismiss: { store.errorMessage = nil }) {
+                        NavigationStack {
+                            HistoryEditor(trip: nil) { date in
+                                selectedMonth = date
+                                historyPath.removeAll()
+                                tab = .history
+                            }
+                        }
                     }
                 } else if store.loadFailed {
                     ContentUnavailableView {
@@ -33,4 +52,9 @@ struct CartwiseApp: App {
             .task { store.load() }
         }
     }
+    private func openExpense() {
+        store.errorMessage = nil
+        showingExpense = true
+    }
+
 }

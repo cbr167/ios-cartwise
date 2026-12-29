@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ShopView: View {
+    let onLogExpense: () -> Void
     @Environment(ShoppingStore.self) private var store
     @State private var sheet: ShopSheet?
     @State private var tripToDiscard: ShoppingTrip?
@@ -111,7 +112,7 @@ struct ShopView: View {
                 Text("See what’s left before checkout")
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
-                Text("Make a list, set a grocery budget, and track prices as you shop.")
+                Text("Track prices as you shop or log a receipt after checkout.")
                     .foregroundStyle(.secondary)
                 Button {
                     present(.start)
@@ -121,6 +122,11 @@ struct ShopView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .padding(.top, 4)
+                Button(action: onLogExpense) {
+                    Label("Log expense", systemImage: "receipt")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.bordered)
                 if !store.ledger.pausedTrips.isEmpty {
                     Button {
                         present(.paused)

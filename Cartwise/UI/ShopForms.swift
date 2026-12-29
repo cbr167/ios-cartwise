@@ -35,7 +35,7 @@ struct StartTripView: View {
 
     var body: some View {
         Form {
-            Section("Trip budget") {
+            Section("Trip budget · Optional") {
                 TextField("Amount in USD", text: $budget, prompt: Text("100.00"))
                     .moneyKeyboard()
                 if !budget.isEmpty && amount == nil {
@@ -78,14 +78,14 @@ struct StartTripView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Start") {
-                    if let amount, store.start(
+                    if store.start(
                         budget: amount, store: storeName, useSavedList: useSavedList,
                         pausingActiveTrip: pausingActiveTrip
                     ) {
                         dismiss()
                     }
                 }
-                .disabled(amount == nil)
+                .disabled(!budget.isEmpty && amount == nil)
             }
         }
         .onAppear {
@@ -278,12 +278,15 @@ struct FinishTripView: View {
     let trip: ShoppingTrip
 
     private var amount: Int? { Money.parse(checkout, locale: locale) }
+    private var needsTotal: Bool { !trip.hasBudget && trip.items.isEmpty }
 
     var body: some View {
         Form {
             Section("Trip summary") {
                 LabeledContent("Cart subtotal · Before tax", value: Money.display(trip.subtotal))
-                LabeledContent("Budget", value: Money.display(trip.budgetCents))
+                if trip.hasBudget {
+                    LabeledContent("Budget", value: Money.display(trip.budgetCents))
+                }
                 if trip.missingPriceCount > 0 {
                     Text("Some cart items have no price and aren’t included in the estimate.")
                         .font(.footnote)
@@ -294,7 +297,7 @@ struct FinishTripView: View {
                 TextField("Amount in USD", text: $checkout, prompt: Text("0.00"))
                     .moneyKeyboard()
             } header: {
-                Text("Actual checkout total · Optional")
+                Text(needsTotal ? "Amount paid" : "Actual checkout total · Optional")
             } footer: {
                 Text("Enter the amount on your receipt, including tax and discounts.")
             }
@@ -316,7 +319,7 @@ struct FinishTripView: View {
                 Button("Save trip") {
                     if store.finish(trip.id, checkoutTotal: amount, rememberList: rememberList) { dismiss() }
                 }
-                .disabled(!checkout.isEmpty && amount == nil)
+                .disabled(needsTotal ? (amount ?? 0) <= 0 : !checkout.isEmpty && amount == nil)
             }
         }
     }
